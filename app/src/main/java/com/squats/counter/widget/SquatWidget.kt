@@ -1,7 +1,11 @@
 package com.squats.counter.widget
 
 import android.content.Context
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,7 +40,7 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
-import androidx.glance.material3.ColorProviders
+import androidx.glance.color.ColorProvider as DayNightColorProvider
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -73,24 +77,37 @@ class SquatWidget : GlanceAppWidget() {
             val sets by setsFlow.collectAsState(initial = if (day == firstDay) firstSets else emptyList())
             val week by weekFlow.collectAsState(initial = if (day == firstDay) firstWeek else emptyList())
 
-            val colors = colorsFor(s)
-            if (colors == null) {
-                GlanceTheme { Body(s, sets, week, day) }
-            } else {
-                GlanceTheme(colors = colors) { Body(s, sets, week, day) }
+            GlanceTheme {
+                val c = colorsFor(s)
+                CompositionLocalProvider(LocalW provides c) { Body(s, sets, week, day) }
             }
         }
     }
+}
 
-    private fun colorsFor(s: Settings): ColorProviders? {
-        if (s.theme == Palettes.DYNAMIC && Palettes.dynamicAvailable) return null
-        val p = Palettes.find(s.theme)
-        return when (s.mode) {
-            "light" -> ColorProviders(light = p.light, dark = p.light)
-            "dark" -> ColorProviders(light = p.dark, dark = p.dark)
-            else -> ColorProviders(light = p.light, dark = p.dark)
-        }
+/** The widget's own colors, from the app's color theme. */
+class WColors(
+    val background: ColorProvider, val onBackground: ColorProvider, val onSurfaceVariant: ColorProvider,
+    val primary: ColorProvider, val onPrimary: ColorProvider, val surfaceVariant: ColorProvider,
+    val primaryContainer: ColorProvider,
+)
+
+private val LocalW = staticCompositionLocalOf<WColors?> { null }
+
+@Composable
+private fun colorsFor(s: Settings): WColors {
+    if (s.theme == Palettes.DYNAMIC && Palettes.dynamicAvailable) {
+        val g = GlanceTheme.colors
+        return WColors(g.background, g.onBackground, g.onSurfaceVariant, g.primary, g.onPrimary, g.surfaceVariant, g.primaryContainer)
     }
+    val p = Palettes.find(s.theme)
+    val day = if (s.mode == "dark") p.dark else p.light
+    val night = if (s.mode == "light") p.light else p.dark
+    fun pick(f: (ColorScheme) -> Color): ColorProvider = DayNightColorProvider(day = f(day), night = f(night))
+    return WColors(
+        pick { it.background }, pick { it.onBackground }, pick { it.onSurfaceVariant },
+        pick { it.primary }, pick { it.onPrimary }, pick { it.surfaceVariant }, pick { it.primaryContainer },
+    )
 }
 
 class SquatWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -122,7 +139,7 @@ class StepAction : ActionCallback {
 @Composable
 private fun Body(s: Settings, sets: List<RepSet>, week: List<DayTotal>, today: LocalDate) {
     val size = LocalSize.current
-    val c = GlanceTheme.colors
+    val c = LocalW.current ?: return
     val total = sets.sumOf { it.reps }
     val wide = size.width >= 230.dp
     val high = size.height >= 190.dp
@@ -227,7 +244,7 @@ private fun Pill(text: String, action: Action, bg: ColorProvider, fg: ColorProvi
 
 @Composable
 private fun WeekBars(week: List<DayTotal>, goal: Int, today: LocalDate, barArea: Float, modifier: GlanceModifier) {
-    val c = GlanceTheme.colors
+    val c = LocalW.current ?: return
     val map = week.associateBy { it.date }
     val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
     val values = days.map { map[it.toString()]?.total ?: 0 }
